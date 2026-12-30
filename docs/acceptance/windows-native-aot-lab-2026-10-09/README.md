@@ -51,4 +51,4 @@ The existing protected signing observer37932331548 returned zero certificate
 profiles. Pending identity-validation status is unknown. Approved Public Trust
 signing, signed generic PPKG/OOBE, reviewed Workspace backend publication and real
 technician claim/approval remain required. No production customer endpoints were
-affected. Continue through [Workspace acceptance issue 1238](https://github.com/MTG-Thomas/bifrost-workspace/issues/1238).
+affected. Continue through [Workspace acceptance issue 1238](https://github.com/MTG-Thomas/bifrost-workspace-legacy/issues/1238).
