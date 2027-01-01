@@ -1,14 +1,11 @@
 # Contributing to Alveno
 
-Use .NET SDK 10.0.401. `global.json` deliberately rejects unreviewed SDK drift.
+Use the exact .NET SDK pinned in [`global.json`](global.json). Roll-forward is
+disabled. Follow [Build and validate](README.md#build-and-validate) to run the
+same checks as Linux CI.
+
 The Windows x64 Native AOT build also needs the Visual C++ toolchain and Windows
 SDK described in [Microsoft's prerequisites](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/).
-
-```sh
-dotnet build Alveno.slnx -p:PublishAot=false
-dotnet run --project tests/Bifrost.Bootstrap.Tests -p:PublishAot=false
-dotnet format whitespace Alveno.slnx --verify-no-changes --exclude src/Bifrost.Bootstrap/Protocol.cs
-```
 
 On Windows, `scripts/Build-Windows.ps1` runs the same console checks and publishes
 Native AOT x64. Windows adds filesystem ACL/reparse-point and non-exportable TPM
