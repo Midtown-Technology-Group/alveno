@@ -19,10 +19,12 @@ static void RequireStatus(string scenario, Checkpoint checkpoint, Session? sessi
     Require(JsonSerializer.Serialize(checkpoint, CheckpointJson.Default.Checkpoint) == before, $"{scenario} status changed checkpoint");
 
     var fields = JsonNode.Parse(output.ToArray())!.AsObject();
-    void Expect(string name, JsonNode? expected)
+    void Expect<T>(string name, T expected)
     {
-        Require(fields.Remove(name, out var actual) && JsonNode.DeepEquals(actual, expected),
-            $"missing or incorrect {name} in {scenario} status");
+        var message = $"missing or incorrect {name} in {scenario} status";
+        Require(fields.Remove(name, out var field), message);
+        Require(field is null ? expected is null :
+            field is JsonValue value && value.TryGetValue<T>(out var actual) && Equals(actual, expected), message);
     }
 
     Expect("installation_id", checkpoint.InstallationId);
