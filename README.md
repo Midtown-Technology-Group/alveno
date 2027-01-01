@@ -15,10 +15,13 @@ and end-to-end approval remain unverified. There is no approved production relea
 
 ## Build and validate
 
-Install .NET SDK **10.0.401**, pinned in `global.json`:
+Install the exact .NET SDK version listed under `sdk.version` in
+[`global.json`](global.json). Run the Linux CI checks from the repository root.
+Contract verification uses PowerShell.
 
 ```sh
 dotnet build Alveno.slnx -p:PublishAot=false
+pwsh -NoProfile -File scripts/Verify-Contract.ps1
 dotnet run --project tests/Bifrost.Bootstrap.Tests -p:PublishAot=false
 dotnet format whitespace Alveno.slnx --verify-no-changes --exclude src/Bifrost.Bootstrap/Protocol.cs
 ```
