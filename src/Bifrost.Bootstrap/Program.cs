@@ -46,14 +46,8 @@ public static class Program
             var checkpoint = journal.Load();
             if (command == "status")
             {
-                var session = checkpoint.SessionJson.Length > 0 ? JsonSerializer.Deserialize(checkpoint.SessionJson, ProtocolJson.Default.Session) : null;
-                using var output = new Utf8JsonWriter(Console.OpenStandardOutput());
-                output.WriteStartObject(); output.WriteString("installation_id", checkpoint.InstallationId);
-                output.WriteString("session_id", session?.SessionId); output.WriteString("pairing_code", session?.PairingCode);
-                output.WriteString("state", session?.State ?? "not_registered"); output.WriteString("last_outcome", checkpoint.LastOutcome);
-                output.WriteString("last_seen_at", session?.LastSeenAt); output.WriteString("boot_id", checkpoint.BootId);
-                output.WriteNumber("acknowledged_sequence", checkpoint.LastAcknowledgedSequence); output.WriteNumber("pending_events", checkpoint.PendingEvents.Count);
-                output.WriteBoolean("software_key_fallback", checkpoint.KeyProvider == "Microsoft Software Key Storage Provider"); output.WriteEndObject(); return 0;
+                Status.Write(checkpoint, Console.OpenStandardOutput());
+                return 0;
             }
             if (command == "uninstall")
             {

@@ -9,6 +9,27 @@ using Bifrost.Bootstrap;
 using Bifrost.DeviceLifecycle;
 
 static void Require(bool value, string label) { if (!value) throw new Exception(label); }
+
+static void RequireStatus(Checkpoint checkpoint, Session? session, bool softwareKeyFallback)
+{
+    var before = JsonSerializer.Serialize(checkpoint, CheckpointJson.Default.Checkpoint);
+    using var output = new MemoryStream();
+    Status.Write(checkpoint, output);
+    Require(JsonSerializer.Serialize(checkpoint, CheckpointJson.Default.Checkpoint) == before, "status changed checkpoint");
+    var status = JsonElement.Parse(output.ToArray());
+    Require(status.GetPropertyCount() == 10, "unexpected status fields");
+    Require(status.GetProperty("installation_id").GetString() == checkpoint.InstallationId &&
+        status.GetProperty("boot_id").GetString() == checkpoint.BootId &&
+        status.GetProperty("last_outcome").GetString() == checkpoint.LastOutcome &&
+        status.GetProperty("software_key_fallback").GetBoolean() == softwareKeyFallback, "incorrect local status");
+    Require(status.GetProperty("session_id").GetString() == session?.SessionId &&
+        status.GetProperty("pairing_code").GetString() == session?.PairingCode &&
+        status.GetProperty("last_seen_at").GetString() == session?.LastSeenAt &&
+        status.GetProperty("state").GetString() == (session?.State ?? "not_registered"), "incorrect session status");
+    Require(status.GetProperty("acknowledged_sequence").GetInt64() == checkpoint.LastAcknowledgedSequence &&
+        status.GetProperty("pending_events").GetInt32() == checkpoint.PendingEvents.Count, "incorrect event status");
+}
+
 using var fixtures = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures.json")));
 int passed = 0;
 foreach (var fixture in fixtures.RootElement.EnumerateArray())
@@ -28,12 +49,23 @@ foreach (var fixture in fixtures.RootElement.EnumerateArray())
     catch (Exception) { valid = false; }
     Require(valid == fixture.GetProperty("valid").GetBoolean(), fixture.GetProperty("name").GetString()!); passed++;
 }
+
+using (var output = new MemoryStream())
+{
+    bool rejected = false;
+    try { Status.Write(new Checkpoint { SessionJson = "{" }, output); }
+    catch (JsonException) { rejected = true; }
+    Require(rejected && output.Length == 0, "malformed session produced status"); passed++;
+}
+
 var directory = Path.Combine(Path.GetTempPath(), "bifrost-bootstrap-test-" + Guid.NewGuid());
 try
 {
     var journal = new Journal(directory); var state = new Checkpoint { Endpoint = "https://synthetic.invalid" };
     journal.Save(state); File.WriteAllText(Path.Combine(directory, "checkpoint.json.pending"), "{interrupted");
-    Require(journal.Load().InstallationId == state.InstallationId, "partial write changed identity"); passed++;
+    var initial = journal.Load();
+    Require(initial.InstallationId == state.InstallationId, "partial write changed identity"); passed++;
+    RequireStatus(initial, null, softwareKeyFallback: false); passed++;
     using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     var identity = Hardware.Observe(state, Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()));
     var session = new Session
@@ -55,10 +87,13 @@ try
     using var http = new HttpClient(); var client = new Client(journal, state, key, http);
     client.Enqueue("diagnostic_collected", "hardware_inventory");
     var resumed = journal.Load(); Require(resumed.PendingEvents.Count == 1, "event not durable before network"); passed++;
+    RequireStatus(resumed, session, softwareKeyFallback: false); passed++;
     var pending = JsonSerializer.Deserialize(resumed.PendingEvents[0], ProtocolJson.Default.ClientEvent)!;
     session.LastSequence = 1; session.Events.Add(pending);
     client.Reconcile(JsonSerializer.Serialize(session, ProtocolJson.Default.Session));
-    Require(journal.Load().PendingEvents.Count == 0 && journal.Load().LastAcknowledgedSequence == 1, "uncertain ack did not reconcile"); passed++;
+    var reconciled = journal.Load();
+    Require(reconciled.PendingEvents.Count == 0 && reconciled.LastAcknowledgedSequence == 1, "uncertain ack did not reconcile"); passed++;
+    RequireStatus(reconciled, session, softwareKeyFallback: false); passed++;
     client.Reconcile(JsonSerializer.Serialize(session, ProtocolJson.Default.Session));
     Require(journal.Load().LastAcknowledgedSequence == 1, "duplicate ack changed sequence"); passed++;
     client.Enqueue("reconnected");
@@ -67,6 +102,19 @@ try
     bool refused = false;
     try { client.Reconcile(JsonSerializer.Serialize(session, ProtocolJson.Default.Session)); } catch (InvalidDataException) { refused = true; }
     Require(refused && journal.Load().PendingEvents.Count == 1, "conflict erased pending event"); passed++;
+
+    // Status counts queued events without decoding or disclosing their contents.
+    session.State = "intervention_required";
+    var offline = new Checkpoint
+    {
+        InstallationId = state.InstallationId,
+        SessionJson = JsonSerializer.Serialize(session, ProtocolJson.Default.Session),
+        LastAcknowledgedSequence = session.LastSequence,
+        KeyProvider = "Microsoft Software Key Storage Provider",
+        LastOutcome = "network_unavailable",
+        PendingEvents = ["first", "second"]
+    };
+    RequireStatus(offline, session, softwareKeyFallback: true); passed++;
 }
 finally { Directory.Delete(directory, true); }
 if (OperatingSystem.IsWindows())
